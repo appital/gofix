@@ -906,6 +906,31 @@ const (
 	//  - TLS13
 	SocketMinimumTLSVersion string = "SocketMinimumTLSVersion"
 
+	// SocketCurvePreferences is a comma-separated list of the key exchange groups to offer and accept when creating a secure
+	// connection, most preferred first. Only the groups listed are used, so a peer that supports none of them fails the
+	// handshake.
+	//
+	// The post-quantum groups X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 are hybrids of ML-KEM with a classical
+	// group, and only exist in TLS 1.3. Listing only these requires post-quantum key exchange, and needs
+	// SocketMinimumTLSVersion=TLS13. Listing a classical group as well prefers post-quantum key exchange but falls back to the
+	// classical group for peers that do not support it.
+	//
+	// When not set, crypto/tls uses its defaults, which prefer X25519MLKEM768 and fall back to classical groups. Setting
+	// GODEBUG=tlsmlkem=0 removes ML-KEM from those defaults, but not from a list given here.
+	//
+	// Required: No
+	//
+	// Default: The crypto/tls defaults.
+	//
+	// Valid Values:
+	//  - A comma-separated list of X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X25519, CurveP256, CurveP384 and
+	//    CurveP521
+	//
+	// Examples:
+	//  - X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024 (require post-quantum key exchange)
+	//  - X25519MLKEM768,X25519,CurveP256 (prefer post-quantum key exchange)
+	SocketCurvePreferences string = "SocketCurvePreferences"
+
 	// SocketUseSSL if set to Y, an initiator will use TLS even if client certificates are not present.
 	// It is set to N by default, meaning TLS will not be used if SocketPrivateKeyFile or SocketCertificateFile are not supplied.
 	//

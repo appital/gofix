@@ -127,7 +127,7 @@ Some of an acceptor's global settings configure the acceptor rather than its ses
 - The TLS settings: `SocketUseSSL`, `SocketServerName`,
   `SocketInsecureSkipVerify`, `SocketPrivateKeyFile`, `SocketCertificateFile`,
   `SocketPrivateKeyBytes`, `SocketCertificateBytes`, `SocketCAFile`,
-  `SocketCABytes` and `SocketMinimumTLSVersion`
+  `SocketCABytes`, `SocketMinimumTLSVersion` and `SocketCurvePreferences`
 
 If the new global settings change any of these, `Reload` returns an error and changes nothing. To change them, cancel the acceptor's `Run` and run a new acceptor. A session can still set `MaxMessageSize` or `RedactedTags` for itself, and changing it there restarts only that session.
 

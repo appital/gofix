@@ -1,3 +1,8 @@
+## Unreleased
+
+### FEATURES
+* `SocketCurvePreferences` sets the key exchange groups a TLS connection offers and accepts, most preferred first, as a comma-separated list such as `X25519MLKEM768,X25519`. Listing only the post-quantum groups `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` requires post-quantum key exchange, so a peer that does not support it fails the handshake; this needs `SocketMinimumTLSVersion=TLS13`, since TLS 1.2 has no post-quantum key exchange. When it is not set, nothing changes: crypto/tls uses its defaults, which already prefer `X25519MLKEM768` and fall back to classical groups. For an acceptor it is a global setting that `Reload` cannot change
+
 ## 0.7.0 (November 16, 2026)
 
 ### FEATURES

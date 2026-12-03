@@ -423,3 +423,118 @@ func (s *TLSTestSuite) TestServerNameWithCertsFromBytes() {
 	s.NotNil(tlsConfig)
 	s.Equal("DummyServerNameWithCerts", tlsConfig.ServerName)
 }
+
+func (s *TLSTestSuite) TestCurvePreferences() {
+	s.settings.GlobalSettings().Set(config.SocketPrivateKeyFile, s.PrivateKeyFile)
+	s.settings.GlobalSettings().Set(config.SocketCertificateFile, s.CertificateFile)
+
+	s.settings.GlobalSettings().Set(config.SocketCurvePreferences, "X25519MLKEM768, X25519,CurveP256")
+	tlsConfig, err := loadTLSConfig(s.settings.GlobalSettings())
+	s.Require().NoError(err)
+	s.Equal([]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}, tlsConfig.CurvePreferences)
+
+	s.settings.GlobalSettings().Set(config.SocketMinimumTLSVersion, "TLS13")
+	s.settings.GlobalSettings().Set(config.SocketCurvePreferences, "SecP384r1MLKEM1024,SecP256r1MLKEM768,X25519MLKEM768")
+	tlsConfig, err = loadTLSConfig(s.settings.GlobalSettings())
+	s.Require().NoError(err)
+	s.Equal([]tls.CurveID{tls.SecP384r1MLKEM1024, tls.SecP256r1MLKEM768, tls.X25519MLKEM768}, tlsConfig.CurvePreferences)
+}
+
+func (s *TLSTestSuite) TestCurvePreferencesRejectsInvalidNames() {
+	s.settings.GlobalSettings().Set(config.SocketPrivateKeyFile, s.PrivateKeyFile)
+	s.settings.GlobalSettings().Set(config.SocketCertificateFile, s.CertificateFile)
+
+	for _, value := range []string{"", "X25519,", "x25519", "X448", "X25519MLKEM768,bogus"} {
+		s.settings.GlobalSettings().Set(config.SocketCurvePreferences, value)
+		_, err := loadTLSConfig(s.settings.GlobalSettings())
+		s.EqualError(err, `"`+value+`" is invalid for SocketCurvePreferences`)
+	}
+}
+
+func (s *TLSTestSuite) TestCurvePreferencesPostQuantumOnlyNeedsTLS13() {
+	s.settings.GlobalSettings().Set(config.SocketPrivateKeyFile, s.PrivateKeyFile)
+	s.settings.GlobalSettings().Set(config.SocketCertificateFile, s.CertificateFile)
+	s.settings.GlobalSettings().Set(config.SocketCurvePreferences, "X25519MLKEM768")
+
+	for _, minVersion := range []string{"", "TLS12"} {
+		if minVersion != "" {
+			s.settings.GlobalSettings().Set(config.SocketMinimumTLSVersion, minVersion)
+		}
+		_, err := loadTLSConfig(s.settings.GlobalSettings())
+		s.EqualError(err, "SocketCurvePreferences=X25519MLKEM768 allows only post-quantum key exchange, which needs SocketMinimumTLSVersion=TLS13")
+	}
+}
+
+// TestCurvePreferencesHandshake checks which key exchange two peers configured
+// with SocketCurvePreferences negotiate, and that a peer requiring
+// post-quantum key exchange refuses one that does not offer it.
+func (s *TLSTestSuite) TestCurvePreferencesHandshake() {
+	const (
+		requirePQ = "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+		preferPQ  = "X25519MLKEM768,X25519,CurveP256"
+		classical = "X25519,CurveP256"
+	)
+
+	for _, tt := range []struct {
+		name                string
+		acceptor, initiator string
+		minVersion          string
+		want                tls.CurveID
+	}{
+		{name: "defaults", want: tls.X25519MLKEM768},
+		{name: "both require PQ", acceptor: requirePQ, initiator: requirePQ, minVersion: "TLS13", want: tls.X25519MLKEM768},
+		{name: "acceptor requires PQ, initiator default", acceptor: requirePQ, minVersion: "TLS13", want: tls.X25519MLKEM768},
+		{name: "initiator requires PQ, acceptor default", initiator: requirePQ, minVersion: "TLS13", want: tls.X25519MLKEM768},
+		{name: "acceptor prefers PQ, initiator classical", acceptor: preferPQ, initiator: classical, want: tls.X25519},
+		{name: "acceptor requires PQ, initiator classical", acceptor: requirePQ, initiator: classical, minVersion: "TLS13"},
+		{name: "initiator requires PQ, acceptor classical", acceptor: classical, initiator: requirePQ, minVersion: "TLS13"},
+	} {
+		s.Run(tt.name, func() {
+			load := func(curves string, initiator bool) *tls.Config {
+				settings := NewSessionSettings()
+				settings.Set(config.SocketPrivateKeyFile, s.PrivateKeyFile)
+				settings.Set(config.SocketCertificateFile, s.CertificateFile)
+				settings.Set(config.SocketCAFile, s.CAFile)
+				if initiator {
+					settings.Set(config.SocketServerName, "localhost")
+				}
+				if tt.minVersion != "" {
+					settings.Set(config.SocketMinimumTLSVersion, tt.minVersion)
+				}
+				if curves != "" {
+					settings.Set(config.SocketCurvePreferences, curves)
+				}
+				tlsConfig, err := loadTLSConfig(settings)
+				s.Require().NoError(err)
+				return tlsConfig
+			}
+
+			listener, err := tls.Listen("tcp", "127.0.0.1:0", load(tt.acceptor, false))
+			s.Require().NoError(err)
+			defer listener.Close()
+
+			acceptErr := make(chan error, 1)
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					acceptErr <- err
+					return
+				}
+				defer conn.Close()
+				acceptErr <- conn.(*tls.Conn).Handshake()
+			}()
+
+			conn, err := tls.Dial("tcp", listener.Addr().String(), load(tt.initiator, true))
+			serverErr := <-acceptErr
+			if tt.want == 0 {
+				s.Error(err)
+				s.Error(serverErr)
+				return
+			}
+			s.Require().NoError(err)
+			defer conn.Close()
+			s.Require().NoError(serverErr)
+			s.Equal(tt.want, conn.ConnectionState().CurveID)
+		})
+	}
+}
