@@ -883,3 +883,16 @@ func TestReloadIsSerialised(t *testing.T) {
 	_, logouts := acceptorApp.counts("A")
 	assert.Equal(t, 0, logouts)
 }
+
+// TestReloadRejectsCurvePreferencesChange checks that an acceptor's
+// SocketCurvePreferences, which its TLS config is built from once, cannot be
+// changed by Reload.
+func TestReloadRejectsCurvePreferencesChange(t *testing.T) {
+	current := NewSessionSettings()
+	current.Set(config.SocketCurvePreferences, "X25519MLKEM768,X25519")
+	next := current.clone()
+	require.NoError(t, checkUnchanged(current, next, acceptorEngineSettings))
+
+	next.Set(config.SocketCurvePreferences, "X25519MLKEM768")
+	assert.EqualError(t, checkUnchanged(current, next, acceptorEngineSettings), "SocketCurvePreferences cannot be changed by Reload")
+}

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/appital/gofix/config"
 )
@@ -64,6 +65,9 @@ func loadTLSConfig(settings *SessionSettings) (*tls.Config, error) {
 	tlsConfig.ServerName = serverName
 	tlsConfig.InsecureSkipVerify = insecureSkipVerify
 	if err = setMinVersionExplicit(settings, tlsConfig); err != nil {
+		return nil, err
+	}
+	if err = setCurvePreferences(settings, tlsConfig); err != nil {
 		return nil, err
 	}
 
@@ -175,5 +179,65 @@ func setMinVersionExplicit(settings *SessionSettings, tlsConfig *tls.Config) err
 		return IncorrectFormatForSetting{Setting: config.SocketMinimumTLSVersion, Value: []byte(minVersion)}
 	}
 
+	return nil
+}
+
+// curvesByName are the key exchange groups SocketCurvePreferences accepts,
+// keyed by the name tls.CurveID.String gives them.
+var curvesByName = map[string]tls.CurveID{
+	tls.X25519MLKEM768.String():     tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768.String():  tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024.String(): tls.SecP384r1MLKEM1024,
+	tls.X25519.String():             tls.X25519,
+	tls.CurveP256.String():          tls.CurveP256,
+	tls.CurveP384.String():          tls.CurveP384,
+	tls.CurveP521.String():          tls.CurveP521,
+}
+
+// isPostQuantum reports whether curve is a hybrid post-quantum key exchange,
+// which only TLS 1.3 supports.
+func isPostQuantum(curve tls.CurveID) bool {
+	switch curve {
+	case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
+		return true
+	}
+	return false
+}
+
+// setCurvePreferences sets tlsConfig.CurvePreferences from
+// SocketCurvePreferences. If the setting is absent, CurvePreferences is left
+// nil, so crypto/tls uses its defaults. It must be called after
+// setMinVersionExplicit.
+func setCurvePreferences(settings *SessionSettings, tlsConfig *tls.Config) error {
+	if !settings.HasSetting(config.SocketCurvePreferences) {
+		return nil
+	}
+
+	value, err := settings.Setting(config.SocketCurvePreferences)
+	if err != nil {
+		return err
+	}
+
+	invalid := IncorrectFormatForSetting{Setting: config.SocketCurvePreferences, Value: []byte(value)}
+	names := strings.Split(value, ",")
+	curves := make([]tls.CurveID, 0, len(names))
+	classical := false
+	for _, name := range names {
+		curve, ok := curvesByName[strings.TrimSpace(name)]
+		if !ok {
+			return invalid
+		}
+		curves = append(curves, curve)
+		classical = classical || !isPostQuantum(curve)
+	}
+
+	// TLS 1.2 has no post-quantum key exchange, so a list without a classical
+	// group could never complete a TLS 1.2 handshake.
+	if !classical && tlsConfig.MinVersion < tls.VersionTLS13 {
+		return fmt.Errorf("%s=%s allows only post-quantum key exchange, which needs %s=TLS13",
+			config.SocketCurvePreferences, value, config.SocketMinimumTLSVersion)
+	}
+
+	tlsConfig.CurvePreferences = curves
 	return nil
 }

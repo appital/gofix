@@ -36,6 +36,7 @@ var acceptorEngineSettings = []string{
 	config.SocketCAFile,
 	config.SocketCABytes,
 	config.SocketMinimumTLSVersion,
+	config.SocketCurvePreferences,
 }
 
 // checkUnchanged returns an error naming the first of names whose value
