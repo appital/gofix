@@ -517,7 +517,6 @@ const (
 	ReconnectInterval string = "ReconnectInterval"
 
 	// LogoutTimeout defines the number of seconds to wait for a logout response before disconnecting.
-	// Only used for initiators.
 	// Value must be positive integer.
 	//
 	// Required: No
