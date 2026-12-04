@@ -698,11 +698,11 @@ func (s *SessionFactorySuite) TestNewSessionBuildInitiatorsValidLogoutTimeout() 
 
 	s.SessionSettings.Set(config.LogoutTimeout, "0")
 	_, err = s.newSession(s.SessionID, s.MessageStoreFactory, s.SessionSettings, s.LogFactory, s.App)
-	s.NotNil(err, "LogoutTimeout must be greater than zero")
+	s.EqualError(err, "LogoutTimeout must be greater than zero")
 
 	s.SessionSettings.Set(config.LogoutTimeout, "-20")
 	_, err = s.newSession(s.SessionID, s.MessageStoreFactory, s.SessionSettings, s.LogFactory, s.App)
-	s.NotNil(err, "LogoutTimeout must be greater than zero")
+	s.EqualError(err, "LogoutTimeout must be greater than zero")
 }
 
 func (s *SessionFactorySuite) TestNewSessionBuildInitiatorsValidLogonTimeout() {
