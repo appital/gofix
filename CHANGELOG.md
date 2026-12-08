@@ -1,4 +1,4 @@
-## Unreleased
+## 0.7.2 (December 8, 2026)
 
 ### FEATURES
 * An acceptor or initiator now logs a warning to the session log when a TLS connection completes its handshake without post-quantum key exchange, naming the TLS version, key exchange group and cipher suite it used. This covers every TLS 1.2 connection, since TLS 1.2 has no post-quantum key exchange, and TLS 1.3 connections that agreed on a classical group such as `X25519`. To refuse these connections instead, set `SocketCurvePreferences` to only post-quantum groups. An acceptor checks the connection once the first message has identified the session, so connections it refuses are not reported, and a connection from a custom `NewListenerCallback` is only checked if it has a `ConnectionState() tls.ConnectionState` method
