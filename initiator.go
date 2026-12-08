@@ -397,6 +397,7 @@ func connectSession(ctx context.Context, session *session, dialer proxy.ContextD
 			closeConn()
 			return nil
 		}
+		warnIfNotPostQuantum(session.log, tlsConn)
 		netConn = tlsConn
 	}
 

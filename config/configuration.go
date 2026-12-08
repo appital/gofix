@@ -914,6 +914,9 @@ const (
 	// SocketMinimumTLSVersion=TLS13. Listing a classical group as well prefers post-quantum key exchange but falls back to the
 	// classical group for peers that do not support it.
 	//
+	// A TLS connection that completes its handshake without post-quantum key exchange, including any TLS 1.2 connection,
+	// logs a warning to the session log. Listing only post-quantum groups refuses such connections instead.
+	//
 	// When not set, crypto/tls uses its defaults, which prefer X25519MLKEM768 and fall back to classical groups. Setting
 	// GODEBUG=tlsmlkem=0 removes ML-KEM from those defaults, but not from a list given here.
 	//

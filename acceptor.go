@@ -791,6 +791,9 @@ func (a *Acceptor) handleConnection(netConn net.Conn) {
 	}
 	parser.resync = true
 
+	// The TLS handshake completed when the first message was read.
+	warnIfNotPostQuantum(session.log, netConn)
+
 	a.sessionAddr.Store(sessID, netConn.RemoteAddr())
 	msgIn := make(chan fixIn, session.InChanCapacity)
 	msgInDone := make(chan struct{})
