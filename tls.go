@@ -20,6 +20,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -202,6 +203,37 @@ func isPostQuantum(curve tls.CurveID) bool {
 		return true
 	}
 	return false
+}
+
+// connectionStater is implemented by *tls.Conn, and by any wrapper of one
+// that exposes its connection state, such as a connection returned by a
+// custom NewListenerCallback.
+type connectionStater interface {
+	ConnectionState() tls.ConnectionState
+}
+
+// warnIfNotPostQuantum logs a warning to log if conn is a TLS connection whose
+// handshake has completed without post-quantum key exchange. A connection that
+// does not expose its TLS state is not checked.
+func warnIfNotPostQuantum(log Log, conn net.Conn) {
+	stater, ok := conn.(connectionStater)
+	if !ok {
+		return
+	}
+	state := stater.ConnectionState()
+	if !state.HandshakeComplete {
+		return
+	}
+	if state.Version >= tls.VersionTLS13 && isPostQuantum(state.CurveID) {
+		return
+	}
+
+	keyExchange := "none"
+	if state.CurveID != 0 {
+		keyExchange = state.CurveID.String()
+	}
+	log.OnEventf("Warning: TLS connection does not use post-quantum key exchange (version %s, key exchange %s, cipher suite %s); set %s to require it",
+		tls.VersionName(state.Version), keyExchange, tls.CipherSuiteName(state.CipherSuite), config.SocketCurvePreferences)
 }
 
 // setCurvePreferences sets tlsConfig.CurvePreferences from

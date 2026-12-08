@@ -151,3 +151,44 @@ func TestConnectSessionServerNamePerAddress(t *testing.T) {
 	assert.Equal(t, "backup.example", <-serverNames)
 	assert.Empty(t, tlsConfig.ServerName, "the session's tls.Config should not be changed")
 }
+
+// An initiator warns in the session log when its TLS handshake completes
+// without post-quantum key exchange.
+func TestConnectSessionWarnsWithoutPostQuantumKeyExchange(t *testing.T) {
+	certificate, err := tls.LoadX509KeyPair("_test_data/localhost.crt", "_test_data/localhost.key")
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name   string
+		curves []tls.CurveID
+		warn   bool
+	}{
+		{name: "post-quantum"},
+		{name: "classical", curves: []tls.CurveID{tls.X25519}, warn: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dialer := &pipeDialer{serve: func(server net.Conn) {
+				tlsServer := tls.Server(server, &tls.Config{Certificates: []tls.Certificate{certificate}, CurvePreferences: tt.curves})
+				if tlsServer.Handshake() == nil {
+					_, _ = io.Copy(io.Discard, tlsServer)
+				}
+				_ = tlsServer.Close()
+			}}
+			log := &textLog{}
+			s := newConnectTestSession()
+			s.log = log
+			// The session cannot connect, so connectSession returns once
+			// the handshake is done.
+			close(s.done)
+
+			conn := connectSessionWithin(context.Background(), t, s, dialer, "localhost:5001", &tls.Config{InsecureSkipVerify: true}, time.Second)
+
+			assert.Nil(t, conn)
+			if tt.warn {
+				assert.Contains(t, log.String(), "Warning: TLS connection does not use post-quantum key exchange (version TLS 1.3, key exchange X25519,")
+			} else {
+				assert.NotContains(t, log.String(), "Warning:")
+			}
+		})
+	}
+}

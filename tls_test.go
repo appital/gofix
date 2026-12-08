@@ -538,3 +538,75 @@ func (s *TLSTestSuite) TestCurvePreferencesHandshake() {
 		})
 	}
 }
+
+// A completed handshake without post-quantum key exchange is logged as a
+// warning, and one with it, or a connection that is not TLS, is not.
+func (s *TLSTestSuite) TestWarnIfNotPostQuantum() {
+	for _, tt := range []struct {
+		name   string
+		client *tls.Config
+		want   string
+	}{
+		{name: "post-quantum", client: &tls.Config{}},
+		{name: "classical key exchange", client: &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519}}, want: "version TLS 1.3, key exchange X25519,"},
+		{name: "TLS 1.2", client: &tls.Config{MaxVersion: tls.VersionTLS12}, want: "version TLS 1.2,"},
+	} {
+		s.Run(tt.name, func() {
+			certificate, err := tls.LoadX509KeyPair(s.CertificateFile, s.PrivateKeyFile)
+			s.Require().NoError(err)
+			listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}})
+			s.Require().NoError(err)
+			defer listener.Close()
+
+			serverConn := make(chan net.Conn, 1)
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					serverConn <- nil
+					return
+				}
+				_ = conn.(*tls.Conn).Handshake()
+				serverConn <- conn
+			}()
+
+			tt.client.InsecureSkipVerify = true
+			clientConn, err := tls.Dial("tcp", listener.Addr().String(), tt.client)
+			s.Require().NoError(err)
+			defer clientConn.Close()
+			server := <-serverConn
+			s.Require().NotNil(server)
+			defer server.Close()
+
+			for _, conn := range []net.Conn{clientConn, server} {
+				log := &eventLog{}
+				warnIfNotPostQuantum(log, conn)
+				if tt.want == "" {
+					s.Empty(log.events)
+					continue
+				}
+				s.Require().Len(log.events, 1)
+				s.Contains(log.events[0], "Warning: TLS connection does not use post-quantum key exchange")
+				s.Contains(log.events[0], tt.want)
+				s.Contains(log.events[0], config.SocketCurvePreferences)
+			}
+		})
+	}
+
+	s.Run("not TLS", func() {
+		client, server := net.Pipe()
+		defer client.Close()
+		defer server.Close()
+		log := &eventLog{}
+		warnIfNotPostQuantum(log, client)
+		s.Empty(log.events)
+	})
+
+	s.Run("handshake not complete", func() {
+		client, server := net.Pipe()
+		defer client.Close()
+		defer server.Close()
+		log := &eventLog{}
+		warnIfNotPostQuantum(log, tls.Client(client, &tls.Config{}))
+		s.Empty(log.events)
+	})
+}

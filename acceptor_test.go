@@ -861,3 +861,62 @@ func TestAcceptor_RunReturnsAcceptError(t *testing.T) {
 	_, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	assert.Error(t, err)
 }
+
+// sessionTextLogFactory gives every session log, but not the global log.
+type sessionTextLogFactory struct {
+	nullLogFactory
+	log *textLog
+}
+
+func (f sessionTextLogFactory) CreateSessionLog(SessionID, *SessionSettings) (Log, error) {
+	return f.log, nil
+}
+
+// An acceptor warns in the session log when a TLS connection logs on without
+// post-quantum key exchange.
+func TestAcceptorWarnsWithoutPostQuantumKeyExchange(t *testing.T) {
+	const port = 5021
+
+	for _, tt := range []struct {
+		name   string
+		curves []tls.CurveID
+		warn   bool
+	}{
+		{name: "post-quantum"},
+		{name: "classical", curves: []tls.CurveID{tls.X25519}, warn: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := lifecycleSettings("SERVER", "CLIENT", map[string]string{
+				config.SocketAcceptPort:      strconv.Itoa(port),
+				config.SocketUseSSL:          "Y",
+				config.SocketPrivateKeyFile:  "_test_data/localhost.key",
+				config.SocketCertificateFile: "_test_data/localhost.crt",
+			})
+			log := &textLog{}
+			acceptor, err := NewAcceptor(&benchApp{}, NewMemoryStoreFactory(), StaticSettings(settings), sessionTextLogFactory{log: log}, WithRegistry(NewRegistry()))
+			require.NoError(t, err)
+			stop, err := startForTest(t, acceptor)
+			require.NoError(t, err)
+			defer stop()
+
+			conn, err := tls.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port), &tls.Config{InsecureSkipVerify: true, CurvePreferences: tt.curves})
+			require.NoError(t, err)
+			defer conn.Close()
+
+			sendingTime := "52=" + time.Now().UTC().Format("20060102-15:04:05.000")
+			_, err = conn.Write([]byte(wireMessage("8=FIX.4.2", "35=A", "49=CLIENT", "56=SERVER", "34=1", sendingTime, "98=0", "108=30")))
+			require.NoError(t, err)
+
+			// The session logs the Logon once it has the connection, after
+			// any warning.
+			require.Eventually(t, func() bool {
+				return strings.Contains(log.String(), "35=A")
+			}, 5*time.Second, 10*time.Millisecond, "the session never received the Logon:\n%s", log.String())
+			if tt.warn {
+				assert.Contains(t, log.String(), "Warning: TLS connection does not use post-quantum key exchange (version TLS 1.3, key exchange X25519,")
+			} else {
+				assert.NotContains(t, log.String(), "Warning:")
+			}
+		})
+	}
+}
