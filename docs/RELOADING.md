@@ -62,6 +62,37 @@ func enabledSessions(path string, disabled func(gofix.SessionID) bool) gofix.Set
 `Reload` then stops the sessions the source no longer returns and leaves the
 rest connected.
 
+## A source must not have side effects
+
+A source should only read the settings and return them. It must not change
+anything outside the engine, such as marking sessions as applied in a
+database, consuming a queue of changes, or telling another system that a
+session is live. Returning settings does not mean the engine uses them:
+`Run` and `Reload` reject the whole set if any part of it fails, as described
+in [All or nothing](#all-or-nothing), and give up if their context is done
+while the source is loading. The engine is then left as it was, but anything
+the source changed is not undone.
+
+The engine may also call the source any number of times: `Run` can be called
+again after it fails, and `Reload` whenever the caller likes. Calling the source
+twice with nothing changed in between should return the same settings and
+change nothing.
+
+Do anything that should follow a change of settings in the code that calls
+`Run` or `Reload`, once it has their result:
+
+```go
+if err := acceptor.Reload(reloadCtx); err != nil {
+	return err // Nothing to record: the change may not have been applied.
+}
+return markSessionsApplied(ctx, db)
+```
+
+`Reload` can also return an error after applying the change, for example when
+its context is done while sessions are logging out, so a caller that records
+what is running should check the error, and the `Registry`, rather than
+assume.
+
 ## What Run does
 
 `Run` calls the source with its context, creates the global log, then creates,

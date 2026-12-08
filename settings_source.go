@@ -17,6 +17,16 @@ import (
 // may return the same Settings each time and change them between calls, but not
 // while the engine is calling it.
 //
+// A SettingsSource should only read the settings and return them, and must not
+// change anything outside the engine, for example by marking sessions in a
+// database as applied. Returning settings does not mean the engine will use
+// them: Run and Reload may reject them, for example because of a bad setting or
+// a port in use, or give up because their context is done, and then leave the
+// engine as it was. The engine may also call a SettingsSource any number of
+// times, since Run can be retried and Reload called whenever the caller likes.
+// Anything that should follow a change of settings belongs with the caller of
+// Run or Reload, once it has their result.
+//
 // A SettingsSource that may block should return once ctx is done. Reload holds
 // a lock while it calls the SettingsSource, and Run waits for a Reload in
 // progress before it shuts the engine down, so a SettingsSource that never
