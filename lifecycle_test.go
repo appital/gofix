@@ -280,3 +280,56 @@ func TestCancelLogsOutSessions(t *testing.T) {
 	assert.Eventually(t, func() bool { return acceptorApp.logouts.Load() == 1 }, 5*time.Second, 10*time.Millisecond,
 		"the acceptor's session should log out")
 }
+
+// An initiator whose store fails while it sends its Logon drops the
+// connection and reconnects, rather than waiting forever on a connection that
+// nothing will close.
+func TestInitiatorReconnectsAfterStoreErrorOnLogon(t *testing.T) {
+	acceptorApp, initiatorApp := &lifecycleApp{}, &lifecycleApp{}
+	acceptor := newLifecycleAcceptor(t, acceptorApp, 5011)
+	_, err := startForTest(t, acceptor)
+	require.NoError(t, err)
+
+	settings := lifecycleSettings("CLIENT", "SERVER", map[string]string{
+		config.SocketConnectHost: "127.0.0.1",
+		config.SocketConnectPort: "5011",
+		config.HeartBtInt:        "30",
+		config.ReconnectInterval: "1",
+	})
+	log := &textLog{}
+	storeFactory := &failOnceStoreFactory{}
+	initiator, err := NewInitiator(initiatorApp, storeFactory, StaticSettings(settings), textLogFactory{log}, WithRegistry(NewRegistry()))
+	require.NoError(t, err)
+	runForTest(t, initiator)
+
+	require.Eventually(t, func() bool {
+		return acceptorApp.logons.Load() == 1 && initiatorApp.logons.Load() == 1
+	}, 5*time.Second, 10*time.Millisecond, "the initiator should reconnect and log on")
+	assert.True(t, storeFactory.failed.Load(), "the first Logon should have failed")
+	assert.Contains(t, log.String(), "Reconnecting in")
+	assert.Equal(t, int64(0), initiatorApp.logouts.Load(), "a session that never logged on should not log out")
+}
+
+// failOnceStoreFactory creates memory stores, the first of whose calls to
+// SaveMessageAndIncrNextSenderMsgSeqNum fails.
+type failOnceStoreFactory struct{ failed atomic.Bool }
+
+func (f *failOnceStoreFactory) Create(sessionID SessionID, settings *SessionSettings) (MessageStore, error) {
+	store, err := NewMemoryStoreFactory().Create(sessionID, settings)
+	if err != nil {
+		return nil, err
+	}
+	return failOnceStore{MessageStore: store, failed: &f.failed}, nil
+}
+
+type failOnceStore struct {
+	MessageStore
+	failed *atomic.Bool
+}
+
+func (s failOnceStore) SaveMessageAndIncrNextSenderMsgSeqNum(seqNum int, msg []byte) error {
+	if s.failed.CompareAndSwap(false, true) {
+		return errors.New("store unavailable")
+	}
+	return s.MessageStore.SaveMessageAndIncrNextSenderMsgSeqNum(seqNum, msg)
+}

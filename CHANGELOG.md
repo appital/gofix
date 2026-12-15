@@ -1,3 +1,8 @@
+## Unreleased
+
+### BUG FIXES
+* An initiator stopped reconnecting for good, until the process restarted, if logging on failed before the Logon was sent. This happened when the message store returned an error from `Refresh` (with `RefreshOnLogon`), `Reset` (with `ResetOnLogon`) or saving the Logon, or when `ToAdmin` or the store panicked while the Logon was sent. The session kept the connection open but treated itself as disconnected, so nothing closed the connection, and it logged neither `Disconnected` nor `Reconnecting`. If the peer then closed the connection, the session also used a full CPU core. The session now logs the error, disconnects and reconnects after `ReconnectInterval` (#99)
+
 ## 0.7.2 (December 8, 2026)
 
 ### FEATURES

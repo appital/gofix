@@ -85,6 +85,27 @@ func (s *SessionPanicTestSuite) TestPanicDuringStopStops() {
 	s.Stopped()
 }
 
+// A panic while an initiator logs on leaves the session latent, so the
+// connection is dropped even though the session was never connected.
+func (s *SessionPanicTestSuite) TestPanicDuringLogonDisconnects() {
+	s.MockApp.On("ToAdmin").Run(panics)
+	s.session.State = latentState{}
+	s.session.messageOut = nil
+	s.session.InitiateLogon = true
+
+	s.session.admin <- connect{
+		messageOut: s.Receiver.sendChannel,
+		messageIn:  make(chan fixIn, 1),
+	}
+	s.NotPanics(func() { s.session.runOnce(nil) })
+
+	s.MockApp.AssertNotCalled(s.T(), "OnLogout")
+	s.State(latentState{})
+	s.Disconnected()
+	s.Nil(s.session.messageIn)
+	s.NotStopped()
+}
+
 func (s *SessionPanicTestSuite) TestPanicInLogStillDisconnects() {
 	s.session.log = panickingLog{}
 	s.MockApp.On("OnLogout")

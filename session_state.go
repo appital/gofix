@@ -46,27 +46,35 @@ func (sm *stateMachine) Connect(session *session) {
 
 	if session.RefreshOnLogon {
 		if err := session.store.Refresh(); err != nil {
-			session.logError(err)
+			sm.failLogon(session, err)
 			return
 		}
 	}
 
 	if session.ResetOnLogon {
 		if err := session.store.Reset(); err != nil {
-			session.logError(err)
+			sm.failLogon(session, err)
 			return
 		}
 	}
 
 	session.log.OnEvent("Sending logon request")
 	if err := session.sendLogon(); err != nil {
-		session.logError(err)
+		sm.failLogon(session, err)
 		return
 	}
 
 	sm.setState(session, logonState{})
 	// Fire logon timeout event after the pre-configured delay period.
 	time.AfterFunc(session.LogonTimeout, func() { session.sessionEvent <- internal.LogonTimeout })
+}
+
+// failLogon drops the connection when an initiator cannot send its Logon.
+// The session is still latent, so the connection would otherwise stay open
+// with nothing to close it, and the initiator would never reconnect.
+func (sm *stateMachine) failLogon(session *session, err error) {
+	session.logError(err)
+	sm.handleDisconnectState(session)
 }
 
 func (sm *stateMachine) Stop(session *session) {
