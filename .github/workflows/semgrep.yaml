@@ -1,0 +1,36 @@
+name: Semgrep
+on:
+  pull_request:
+    branches:
+      - master
+      - main
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same branch/PR to save CI minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The base commit is needed to report only new findings.
+          fetch-depth: 0
+      - name: Setup
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install Semgrep
+        run: pip install "semgrep==$(make -s print-semgrep-version)"
+      - name: Test gofix rules
+        run: make semgrep-test
+      # Only findings the pull request introduces fail the check, so a new
+      # rule in a registry ruleset does not block unrelated pull requests.
+      - name: Scan
+        run: make semgrep SEMGREP_ARGS="--baseline-commit ${{ github.event.pull_request.base.sha }}"

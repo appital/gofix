@@ -1,0 +1,53 @@
+# gofix-specific TLS rules. gofix requires TLS 1.2 or later and turns off
+# certificate verification only when SocketInsecureSkipVerify is set. These
+# rules keep a change from weakening that by accident. tls.go next to this
+# file holds the rule tests: run them with `make semgrep-test`.
+rules:
+  - id: gofix-tls-insecure-skip-verify
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Certificate verification is turned off unconditionally. gofix turns it
+      off only when SocketInsecureSkipVerify is set, so take the value from
+      the session settings instead.
+    paths:
+      exclude:
+        - "*_test.go"
+    pattern-either:
+      - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+      - pattern: "$CFG.InsecureSkipVerify = true"
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+
+  - id: gofix-tls-version-below-1.2
+    languages: [go]
+    severity: ERROR
+    message: >-
+      gofix requires TLS 1.2 or later. SSL 3.0, TLS 1.0 and TLS 1.1 are
+      deprecated (RFC 8996) and must not be offered or accepted.
+    paths:
+      exclude:
+        - "*_test.go"
+    pattern-either:
+      - pattern: tls.VersionSSL30
+      - pattern: tls.VersionTLS10
+      - pattern: tls.VersionTLS11
+    metadata:
+      category: security
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+
+  - id: gofix-tls-insecure-cipher-suites
+    languages: [go]
+    severity: ERROR
+    message: >-
+      This enables cipher suites that crypto/tls marks as insecure. Use
+      tls.CipherSuites(), or leave CipherSuites unset to get the crypto/tls
+      defaults.
+    paths:
+      exclude:
+        - "*_test.go"
+    pattern: tls.InsecureCipherSuites()
+    metadata:
+      category: security
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"

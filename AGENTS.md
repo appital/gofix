@@ -21,6 +21,10 @@ Guidance for AI coding agents working in this repository.
 - Lint: run `golangci-lint run --fix ./...` to fix what can be fixed
   automatically, then make sure `make lint` passes. It lints both modules.
 - Format: `make fmt`.
+- Security scan: `make semgrep` runs Semgrep with the registry rulesets and
+  gofix's own rules in `.semgrep/rules`, and `make semgrep-test` runs the rule
+  tests. Pull requests fail on findings they introduce. Suppress a false
+  positive with a `// nosemgrep: <rule-id>` comment that says why.
 - Fuzzing: `make fuzz` runs each fuzz target for `FUZZ_TIME` (default 1m).
   Their seed corpora run as part of `make test`.
 - Acceptance tests: `make generate && make build-test-srv && make accept`

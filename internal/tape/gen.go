@@ -16,7 +16,9 @@
 package tape
 
 import (
-	"math/rand"
+	// The tape must be the same for a given seed, so it needs a seeded
+	// generator; nothing here is security-sensitive.
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"strconv"
 	"time"
 )
