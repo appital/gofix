@@ -33,6 +33,28 @@ lint: linters-install
 	golangci-lint run
 	cd metrics/prometheus && golangci-lint run
 
+# Semgrep security scan, also run on pull requests by
+# .github/workflows/semgrep.yaml. Registry rulesets are fetched from
+# semgrep.dev on each run; .semgrep/rules holds gofix's own rules and
+# .semgrepignore what is not scanned. Pass SEMGREP_ARGS to add flags, e.g.
+#   make semgrep SEMGREP_ARGS="--baseline-commit origin/main"
+# to report only findings that are new since main. Install Semgrep with
+#   pip install semgrep==$(SEMGREP_VERSION)
+SEMGREP_VERSION := 1.189.0
+SEMGREP_CONFIGS := p/golang p/secrets p/github-actions .semgrep/rules
+SEMGREP_ARGS ?=
+
+semgrep:
+	semgrep scan --metrics=off --error $(addprefix --config ,$(SEMGREP_CONFIGS)) $(SEMGREP_ARGS)
+
+semgrep-test:
+	semgrep --metrics=off --test .semgrep/rules
+
+print-semgrep-version:
+	@echo $(SEMGREP_VERSION)
+
+.PHONY: semgrep semgrep-test print-semgrep-version
+
 # An easy way to run the linter without going through the install process -
 # docker run -t --rm -v $(pwd):/app -w /app golangci/golangci-lint:v2.15.0 golangci-lint run -v
 # See https://golangci-lint.run/welcome/install/ for more details.
