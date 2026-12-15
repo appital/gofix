@@ -17,6 +17,7 @@ package gofix
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -742,6 +743,84 @@ func (s *SessionSuite) TestOnAdminConnectRefreshOnLogon() {
 
 		s.MockStore.AssertExpectations(s.T())
 	}
+}
+
+// An initiator that cannot send its Logon drops the connection, so that it
+// reconnects, rather than keeping a connection nothing will close.
+func (s *SessionSuite) TestOnAdminConnectInitiateLogonStoreErrorDisconnects() {
+	storeErr := errors.New("store unavailable")
+	tests := []struct {
+		name  string
+		setup func(*failingStore)
+	}{
+		{"refresh", func(f *failingStore) {
+			s.session.RefreshOnLogon = true
+			f.refreshErr = storeErr
+		}},
+		{"reset", func(f *failingStore) {
+			s.session.ResetOnLogon = true
+			f.resetErr = storeErr
+		}},
+		{"send logon", func(f *failingStore) { f.saveErr = storeErr }},
+	}
+
+	for _, test := range tests {
+		s.Run(test.name, func() {
+			s.SetupTest()
+			log := &textLog{}
+			s.session.log = log
+			store := &failingStore{}
+			s.session.store = store
+			test.setup(store)
+			s.session.State = latentState{}
+			s.session.InitiateLogon = true
+			s.MockApp.On("ToAdmin").Maybe()
+
+			msgIn := make(chan fixIn, 1)
+			msgInDone := make(chan struct{})
+			s.session.onAdmin(connect{
+				messageOut:    s.Receiver.sendChannel,
+				messageIn:     msgIn,
+				messageInDone: msgInDone,
+			})
+
+			s.State(latentState{})
+			s.Disconnected()
+			s.Nil(s.session.messageIn, "a closed messageIn would make the session spin")
+			s.True(isClosed(msgInDone))
+			s.Contains(log.String(), "store unavailable")
+			s.Contains(log.String(), "Disconnected")
+			s.MockApp.AssertNotCalled(s.T(), "OnLogout")
+		})
+	}
+}
+
+// failingStore is a memory store whose Refresh, Reset and
+// SaveMessageAndIncrNextSenderMsgSeqNum return the errors set on it.
+type failingStore struct {
+	memoryStore
+	refreshErr, resetErr, saveErr error
+}
+
+func (f *failingStore) Refresh() error {
+	if f.refreshErr != nil {
+		return f.refreshErr
+	}
+	return f.memoryStore.Refresh()
+}
+
+func (f *failingStore) Reset() error {
+	if f.resetErr != nil {
+		return f.resetErr
+	}
+	return f.memoryStore.Reset()
+}
+
+func (f *failingStore) SaveMessageAndIncrNextSenderMsgSeqNum(seqNum int, msg []byte) error {
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	return f.memoryStore.SaveMessageAndIncrNextSenderMsgSeqNum(seqNum, msg)
 }
 
 func (s *SessionSuite) TestOnAdminConnectAccept() {

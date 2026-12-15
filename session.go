@@ -1194,7 +1194,10 @@ func (s *session) recoverPanic() {
 // may panic again, so if the usual disconnect does not finish the connection
 // is closed directly.
 func (s *session) disconnectAfterPanic() {
-	if !s.IsConnected() && !s.stateMachine.pendingStop {
+	// A panic while an initiator logs on leaves the session latent with the
+	// connection still open.
+	holdsConnection := !s.IsConnected() && s.messageOut != nil
+	if !s.IsConnected() && !holdsConnection && !s.stateMachine.pendingStop {
 		return
 	}
 
@@ -1210,5 +1213,8 @@ func (s *session) disconnectAfterPanic() {
 		}
 	}()
 
+	if holdsConnection {
+		s.handleDisconnectState(s)
+	}
 	s.stateMachine.setState(s, latentState{})
 }
